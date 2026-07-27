@@ -9,7 +9,10 @@ import {
 } from '../shared/contracts/feed.ipc';
 import { EXTERNAL_IPC_CHANNELS } from '../shared/contracts/external.ipc';
 import { SUMMARY_IPC_CHANNELS } from '../shared/contracts/summary.ipc';
-import type { SaveProviderRequest } from '../shared/contracts/provider.types';
+import type {
+  ProviderConnectionTestRequest,
+  SaveProviderRequest,
+} from '../shared/contracts/provider.types';
 import type { SummaryStreamEvent } from '../shared/contracts/summary.types';
 import { TRANSLATION_IPC_CHANNELS } from '../shared/contracts/translation.ipc';
 import { TRANSLATION_EXPERT_IPC_CHANNELS } from '../shared/contracts/translation-expert.ipc';
@@ -128,7 +131,8 @@ const providerAPI = {
   get: () => ipcRenderer.invoke(SUMMARY_IPC_CHANNELS.providerGet),
   save: (request: SaveProviderRequest) =>
     ipcRenderer.invoke(SUMMARY_IPC_CHANNELS.providerSave, request),
-  test: () => ipcRenderer.invoke(SUMMARY_IPC_CHANNELS.providerTest),
+  test: (request?: ProviderConnectionTestRequest) =>
+    ipcRenderer.invoke(SUMMARY_IPC_CHANNELS.providerTest, request),
 };
 
 const summaryAPI = {

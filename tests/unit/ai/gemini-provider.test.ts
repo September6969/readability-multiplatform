@@ -108,6 +108,37 @@ describe('GeminiProvider', () => {
       generationConfig: { maxOutputTokens: 1 },
     });
   });
+
+  it('tests image input with a Gemini inlineData part', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await new GeminiProvider().testImageConnection({
+      baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+      model: 'gemini-2.5-flash',
+      apiKey: 'gemini-test-key',
+      image: {
+        mimeType: 'image/png',
+        bytes: Uint8Array.from([1, 2, 3]),
+      },
+    });
+
+    const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+    expect(JSON.parse(String(init.body))).toMatchObject({
+      contents: [{
+        role: 'user',
+        parts: [
+          { text: 'Reply with OK if you can inspect this image.' },
+          {
+            inlineData: {
+              mimeType: 'image/png',
+              data: 'AQID',
+            },
+          },
+        ],
+      }],
+    });
+  });
 });
 
 async function collect(provider: GeminiProvider): Promise<string[]> {

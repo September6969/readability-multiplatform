@@ -1,5 +1,6 @@
 import type {
   TextGenerationConnectionRequest,
+  TextGenerationImageConnectionRequest,
   TextGenerationProvider,
   TextGenerationProviderRequest,
 } from './TextGenerationProvider';
@@ -66,6 +67,45 @@ export class GeminiProvider implements TextGenerationProvider {
           method: 'POST',
           headers: buildHeaders(request.apiKey),
           body: JSON.stringify(buildBody('Reply with OK.', 1)),
+        },
+        scope,
+      );
+      await response.body?.cancel();
+    } finally {
+      scope.dispose();
+    }
+  }
+
+  async testImageConnection(
+    request: TextGenerationImageConnectionRequest,
+  ): Promise<void> {
+    const scope = createProviderAbortScope();
+    try {
+      const response = await fetchProviderResponse(
+        buildGenerateContentUrl(
+          request.baseUrl,
+          request.model,
+          'generateContent',
+          false,
+        ),
+        {
+          method: 'POST',
+          headers: buildHeaders(request.apiKey),
+          body: JSON.stringify({
+            contents: [{
+              role: 'user',
+              parts: [
+                { text: 'Reply with OK if you can inspect this image.' },
+                {
+                  inlineData: {
+                    mimeType: request.image.mimeType,
+                    data: Buffer.from(request.image.bytes).toString('base64'),
+                  },
+                },
+              ],
+            }],
+            generationConfig: { maxOutputTokens: 1 },
+          }),
         },
         scope,
       );

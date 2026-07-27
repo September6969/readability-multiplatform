@@ -135,6 +135,14 @@ export interface ProviderProfile {
   translationBaseUrl: string;
   /** Model used by full, inline, and context-assisted Translation requests. */
   translationModel: string;
+  /** Provider used by Article Chat requests. */
+  chatProviderKind: ProviderKind;
+  /** Provider base URL used by Article Chat requests. */
+  chatBaseUrl: string;
+  /** Model used by Article Chat requests. */
+  chatModel: string;
+  /** User-confirmed image-input capability for the configured Chat model. */
+  chatSupportsImages: boolean;
   /**
    * Legacy alias retained for compatibility with older callers. It always
    * mirrors summaryModel and must not be used for task routing.
@@ -151,6 +159,8 @@ export interface ProviderProfile {
   hasSummaryApiKey?: boolean;
   /** Whether Main can use the Translation Provider API key. */
   hasTranslationApiKey?: boolean;
+  /** Whether Main can use the Article Chat Provider API key. */
+  hasChatApiKey?: boolean;
 }
 
 export interface SaveProviderTaskRequest {
@@ -158,6 +168,19 @@ export interface SaveProviderTaskRequest {
   baseUrl: string;
   model: string;
   apiKey?: string;
+}
+
+export interface SaveChatProviderTaskRequest extends SaveProviderTaskRequest {
+  supportsImages: boolean;
+}
+
+export const PROVIDER_TASKS = ['summary', 'translation', 'chat'] as const;
+export type ProviderTask = (typeof PROVIDER_TASKS)[number];
+export type ProviderTestCapability = 'text' | 'image';
+
+export interface ProviderConnectionTestRequest {
+  task: ProviderTask;
+  capability?: ProviderTestCapability;
 }
 
 /**
@@ -175,6 +198,7 @@ export type SaveProviderRequest =
   | {
       summary: SaveProviderTaskRequest;
       translation: SaveProviderTaskRequest;
+      chat?: SaveChatProviderTaskRequest;
       providerKind?: never;
       baseUrl?: never;
       model?: never;

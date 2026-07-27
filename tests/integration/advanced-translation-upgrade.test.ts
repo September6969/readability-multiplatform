@@ -53,7 +53,7 @@ describe('Advanced Translation upgrade and restart hardening', () => {
     });
   });
 
-  it('upgrades an M0 database through 012-017, reconciles interruption, and restarts', () => {
+  it('upgrades an M0 database through 022, reconciles interruption, and restarts', () => {
     const directory = mkdtempSync(path.join(tmpdir(), 'shale-at-m6-'));
     temporaryDirectories.push(directory);
     const databasePath = path.join(directory, 'shale.sqlite');
@@ -64,12 +64,18 @@ describe('Advanced Translation upgrade and restart hardening', () => {
     const upgradedDb = upgraded.getDb();
 
     expect(upgradedDb.prepare(`
-      SELECT id, providerPreset, apiKeyRef
+      SELECT id, providerPreset, apiKeyRef, chatProviderPreset, chatBaseUrl,
+             chatModel, chatApiKeyRef, chatSupportsImages
       FROM ai_provider_profile WHERE id = 7
     `).get()).toEqual({
       id: 7,
       providerPreset: 'openai',
       apiKeyRef: 'opaque-secret-reference',
+      chatProviderPreset: 'openai',
+      chatBaseUrl: 'https://api.openai.com/v1',
+      chatModel: 'legacy-model',
+      chatApiKeyRef: 'opaque-secret-reference',
+      chatSupportsImages: 0,
     });
     expect(upgradedDb.prepare(`
       SELECT id, sourceLanguage, targetLanguage, expertId, expertContentHash,
@@ -133,6 +139,7 @@ describe('Advanced Translation upgrade and restart hardening', () => {
         { filename: '019_create_entry_search_index' },
         { filename: '020_add_provider_task_models' },
         { filename: '021_add_translation_provider_route' },
+        { filename: '022_add_chat_provider_route' },
       ]);
       expect(restarted.getDb().prepare(`
         SELECT name FROM sqlite_master

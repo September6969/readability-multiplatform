@@ -31,6 +31,14 @@ export type TextGenerationConnectionRequest = Omit<
   'prompt' | 'signal' | 'requestUsage' | 'onTiming' | 'onUsage' | 'onFinishReason'
 >;
 
+export interface TextGenerationImageConnectionRequest
+  extends TextGenerationConnectionRequest {
+  image: {
+    mimeType: 'image/png' | 'image/jpeg';
+    bytes: Uint8Array;
+  };
+}
+
 export function normalizeProviderFinishReason(value: unknown): ProviderFinishReason | undefined {
   if (typeof value !== 'string') return undefined;
   const normalized = value.trim().toLowerCase();
@@ -48,4 +56,11 @@ export function normalizeProviderFinishReason(value: unknown): ProviderFinishRea
 export interface TextGenerationProvider {
   stream(request: TextGenerationProviderRequest): AsyncIterable<string>;
   testConnection(request: TextGenerationConnectionRequest): Promise<void>;
+  /**
+   * Optional until the multi-modal Chat request contract lands in CHAT-02.
+   * Production adapters implement this bounded, non-persisted capability probe.
+   */
+  testImageConnection?(
+    request: TextGenerationImageConnectionRequest,
+  ): Promise<void>;
 }

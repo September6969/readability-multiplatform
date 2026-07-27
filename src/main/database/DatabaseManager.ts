@@ -28,6 +28,7 @@ import {
 } from '../migrations/019_create_entry_search_index';
 import { MIGRATION_020 } from '../migrations/020_add_provider_task_models';
 import { MIGRATION_021 } from '../migrations/021_add_translation_provider_route';
+import { MIGRATION_022 } from '../migrations/022_add_chat_provider_route';
 
 interface Migration {
   id: string;
@@ -70,6 +71,7 @@ const MIGRATIONS: Migration[] = [
   },
   { id: '020_add_provider_task_models', sql: MIGRATION_020 },
   { id: '021_add_translation_provider_route', sql: MIGRATION_021 },
+  { id: '022_add_chat_provider_route', sql: MIGRATION_022 },
 ];
 
 export class DatabaseManager {

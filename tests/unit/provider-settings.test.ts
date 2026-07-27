@@ -43,12 +43,17 @@ describe('ProviderSettings model routing fields', () => {
         translationProviderKind: 'deepseek',
         translationBaseUrl: 'https://api.deepseek.com',
         translationModel: 'translation-model',
+        chatProviderKind: 'anthropic',
+        chatBaseUrl: 'https://api.anthropic.com',
+        chatModel: 'chat-model',
+        chatSupportsImages: true,
         isActive: true,
         createdAt: '2026-07-27T00:00:00.000Z',
         updatedAt: '2026-07-27T00:00:00.000Z',
         hasApiKey: true,
         hasSummaryApiKey: true,
         hasTranslationApiKey: true,
+        hasChatApiKey: true,
         keyStorageMode: 'secure',
       },
       onSaved: () => undefined,
@@ -61,5 +66,9 @@ describe('ProviderSettings model routing fields', () => {
     expect(markup).toContain('value="translation-model"');
     expect(markup).toContain('value="deepseek"');
     expect(markup).toContain('value="https://api.deepseek.com"');
+    expect(markup).toContain('AI 问答模型');
+    expect(markup).toContain('value="chat-model"');
+    expect(markup).toContain('该模型支持图片输入');
+    expect(markup).toContain('测试图片能力');
   });
 });

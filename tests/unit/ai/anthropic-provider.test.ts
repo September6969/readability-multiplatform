@@ -116,6 +116,39 @@ describe('AnthropicProvider', () => {
       max_tokens: 1,
     });
   });
+
+  it('tests image input with an Anthropic Base64 image source block', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await new AnthropicProvider().testImageConnection({
+      baseUrl: 'https://api.anthropic.com',
+      model: 'claude-sonnet-4-5',
+      apiKey: 'anthropic-test-key',
+      image: {
+        mimeType: 'image/png',
+        bytes: Uint8Array.from([1, 2, 3]),
+      },
+    });
+
+    const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+    expect(JSON.parse(String(init.body))).toMatchObject({
+      messages: [{
+        role: 'user',
+        content: [{
+          type: 'image',
+          source: {
+            type: 'base64',
+            media_type: 'image/png',
+            data: 'AQID',
+          },
+        }, {
+          type: 'text',
+          text: 'Reply with OK if you can inspect this image.',
+        }],
+      }],
+    });
+  });
 });
 
 async function collect(provider: AnthropicProvider): Promise<string[]> {

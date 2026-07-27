@@ -2,6 +2,7 @@ import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
 import type { IPCResult } from '../../shared/contracts/feed.ipc';
 import {
   isProviderKind,
+  type ProviderConnectionTestRequest,
   type ProviderConnectionTestResult,
   type ProviderProfile,
   type SaveProviderRequest,
@@ -55,10 +56,14 @@ export function registerSummaryIpcHandlers(
 
   ipcMain.handle(
     SUMMARY_IPC_CHANNELS.providerTest,
-    async (event: IpcMainInvokeEvent): Promise<IPCResult<ProviderConnectionTestResult>> => {
+    async (
+      event: IpcMainInvokeEvent,
+      request: unknown,
+    ): Promise<IPCResult<ProviderConnectionTestResult>> => {
       if (!isAuthorizedSender(event, getMainWindow)) return unauthorized();
+      if (!isProviderConnectionTestRequest(request)) return invalidRequest();
       try {
-        return success(await providerService.testConnection());
+        return success(await providerService.testConnection(request));
       } catch (error) {
         return failure(error);
       }
@@ -118,12 +123,63 @@ function isAuthorizedSender(
 function isSaveProviderRequest(value: unknown): value is SaveProviderRequest {
   if (!value || typeof value !== 'object') return false;
   const request = value as Record<string, unknown>;
+  if ('summary' in request || 'translation' in request || 'chat' in request) {
+    return (
+      isProviderTaskRequest(request.summary)
+      && isProviderTaskRequest(request.translation)
+      && (
+        request.chat === undefined
+        || (
+          isProviderTaskRequest(request.chat)
+          && typeof (request.chat as Record<string, unknown>).supportsImages === 'boolean'
+        )
+      )
+    );
+  }
   return (
     typeof request.providerKind === 'string'
     && isProviderKind(request.providerKind)
     && typeof request.baseUrl === 'string'
-    && typeof request.model === 'string'
+    && (
+      typeof request.model === 'string'
+      || (
+        typeof request.summaryModel === 'string'
+        && typeof request.translationModel === 'string'
+      )
+    )
     && (request.apiKey === undefined || typeof request.apiKey === 'string')
+  );
+}
+
+function isProviderTaskRequest(value: unknown): boolean {
+  if (!value || typeof value !== 'object') return false;
+  const route = value as Record<string, unknown>;
+  return (
+    typeof route.providerKind === 'string'
+    && isProviderKind(route.providerKind)
+    && typeof route.baseUrl === 'string'
+    && typeof route.model === 'string'
+    && (route.apiKey === undefined || typeof route.apiKey === 'string')
+  );
+}
+
+function isProviderConnectionTestRequest(
+  value: unknown,
+): value is ProviderConnectionTestRequest | undefined {
+  if (value === undefined) return true;
+  if (!value || typeof value !== 'object') return false;
+  const request = value as Record<string, unknown>;
+  return (
+    (
+      request.task === 'summary'
+      || request.task === 'translation'
+      || request.task === 'chat'
+    )
+    && (
+      request.capability === undefined
+      || request.capability === 'text'
+      || request.capability === 'image'
+    )
   );
 }
 

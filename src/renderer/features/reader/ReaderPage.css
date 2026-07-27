@@ -4129,6 +4129,27 @@ body.workspace-is-resizing * {
   font-weight: 600;
 }
 
+.provider-settings-embedded .provider-capability-toggle,
+.provider-settings-dialog .provider-capability-toggle {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: 9px;
+}
+
+.provider-settings-embedded .provider-capability-toggle input,
+.provider-settings-dialog .provider-capability-toggle input {
+  width: 16px;
+  min-height: 16px;
+  margin: 0;
+  accent-color: var(--reader-accent);
+}
+
+.provider-settings-embedded .provider-capability-toggle span,
+.provider-settings-dialog .provider-capability-toggle span {
+  grid-column: 2;
+}
+
 .provider-settings-embedded label span,
 .provider-settings-dialog label span {
   color: #778175;
@@ -4137,6 +4158,7 @@ body.workspace-is-resizing * {
 
 .provider-settings-actions {
   display: flex;
+  flex-wrap: wrap;
   margin-top: 4px;
   justify-content: flex-end;
   gap: 8px;

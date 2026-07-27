@@ -204,6 +204,33 @@ describe('OpenAICompatibleProvider', () => {
       max_tokens: 1,
     });
   });
+
+  it('tests image input with an OpenAI-compatible image_url content part', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await new OpenAICompatibleProvider().testImageConnection({
+      baseUrl: 'https://provider.example/v1',
+      model: 'vision-model',
+      apiKey: 'test-key',
+      image: {
+        mimeType: 'image/png',
+        bytes: Uint8Array.from([1, 2, 3]),
+      },
+    });
+
+    const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+    const body = JSON.parse(String(init.body)) as {
+      messages: Array<{ content: Array<Record<string, unknown>> }>;
+    };
+    expect(body.messages[0]?.content).toEqual([
+      { type: 'text', text: 'Reply with OK if you can inspect this image.' },
+      {
+        type: 'image_url',
+        image_url: { url: 'data:image/png;base64,AQID' },
+      },
+    ]);
+  });
 });
 
 function streamingResponse(chunks: string[]): Response {

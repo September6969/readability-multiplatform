@@ -305,8 +305,11 @@ Issue 只有同时满足以下条件才能进入 `Done`：
 - AT-M5 已升级严格的单词/短语/句子划词结果、源语言发音、多义项、上下文释义、专家/术语接入和主动取消；
 - AT-M6 已补齐组合回归、旧库连续升级/重启、敏感日志哨兵、超长文章全文代表采样、
   Windows x64 打包与启动验证以及发布文档；
+- Article Chat 的 CHAT-00 已通过 Product 确认并固定 ADR-002；CHAT-01 已完成
+  Migration 022、三路 Provider/Secret、独立设置卡片和文本/图片能力探测，
+  当前等待真实 Provider、Settings UI 与公共边界人工 Review；
 - 下一步是人工验收 AT-M3～AT-M6，并在原生 Wayland 与真实 Provider 环境完成
-  最终冒烟。
+  最终冒烟；Article Chat 在 CHAT-01 汇报确认前不得进入 CHAT-02。
 
 本节必须在每个里程碑结束后更新，不得长期保留已经失真的状态。
 
@@ -356,6 +359,16 @@ Issue 只有同时满足以下条件才能进入 `Done`：
   只截取开头，而是在相同 8 × 6,000 字符预算内确定性采样全文。
 - AT-M6 自动化记录和未完成的人工验收项见
   `docs/ai/translation-advanced-verification.md`。
+- Article Chat 是单篇当前文章的理解能力，不扩展为通用联网聊天或多文章检索；
+  正式范围和阶段门见 `docs/ai/article-chat.md`。
+- Article Chat 上下文固定为 `full`、`history-compressed`、`article-map` 三种
+  可观察模式；正文、当前问题、选区和当前图片不得静默截断或丢弃。
+- Article Chat 附件由 Main 选择、校验、规范化和持久化；Renderer 不获得任意
+  文件路径，普通日志和诊断不得包含正文、问题、附件文本或图片数据。
+- Provider Profile 通过迁移 022 增加独立 Chat preset、URL、model、secret
+  reference 和显式图片能力；旧配置继承 Summary 路由且默认关闭图片能力。
+- Chat 图片能力探测只使用 Main 内置的 1×1 PNG 并直接发送给 Provider，不保存
+  测试图；真实多轮/多模态消息契约仍由 CHAT-02 实现。
 
 ## 17. Roadmap
 
@@ -381,6 +394,9 @@ Issue 只有同时满足以下条件才能进入 `Done`：
 | 第三方 Provider 协议与模型 ID 持续变化 | 模型 ID 可配置、协议适配器隔离；CI 使用固定 Mock SSE，真实连接仅人工按需验证 |
 | 香港繁体与台湾繁体仅靠字形难以可靠区分 | 自动模式不短路繁体内容，提示词明确要求香港用语；质量样例由人工验收 |
 | 不同模型对划词结构化输出和发音格式的遵循程度不同 | Main 严格校验结构、语言和发音体系并返回可观察错误；真实 Provider 质量由人工按语言抽样 |
+| Article Chat 全文、长历史和附件超过模型上下文 | 优先压缩早期历史，再使用可缓存文章地图；仍超限则请求前明确失败，禁止静默截断 |
+| Chat 图片或 PDF 携带伪装格式、像素炸弹或恶意内容 | Main 校验魔数、尺寸、像素和大小；图片重编码去元数据，PDF 只限时提取文本且不执行脚本/OCR |
+| Chat 附件清理误删用户文件或泄漏原始路径 | 只保存内部相对 storage key；清理前验证目标位于专用目录，Renderer 和日志不接收原始绝对路径 |
 | 多人同时修改公共文件产生冲突 | 公共变更先写 Issue，指定 Review 人，小 PR 合入 |
 | AI 代码坏味道复制和中心模块膨胀 | 里程碑 Review，功能之间安排小规模重构 |
 | 辅助功能挤压核心交付 | P0 有风险时不启动 P1/P2，最后 5 天功能冻结 |

@@ -4,6 +4,7 @@ import { MIGRATION_006 } from '../../src/main/migrations/006_create_ai_profiles'
 import { MIGRATION_012 } from '../../src/main/migrations/012_expand_ai_providers';
 import { MIGRATION_020 } from '../../src/main/migrations/020_add_provider_task_models';
 import { MIGRATION_021 } from '../../src/main/migrations/021_add_translation_provider_route';
+import { MIGRATION_022 } from '../../src/main/migrations/022_add_chat_provider_route';
 
 describe('provider profile migration 012', () => {
   it('preserves IDs, secret references, and foreign keys while classifying legacy profiles', () => {
@@ -108,6 +109,54 @@ describe('provider profile migration 021', () => {
         translationModel: 'deepseek-translation',
         translationApiKeyRef: 'secret-ref',
       });
+    } finally {
+      db.close();
+    }
+  });
+});
+
+describe('provider profile migration 022', () => {
+  it('copies the Summary route and secret reference to Article Chat', () => {
+    const db = new Database(':memory:');
+    try {
+      db.exec(MIGRATION_006);
+      db.exec(MIGRATION_012);
+      db.exec(MIGRATION_020);
+      db.exec(MIGRATION_021);
+      db.prepare(`
+        INSERT INTO ai_provider_profile
+          (providerKind, providerPreset, baseUrl, model, summaryModel,
+           translationProviderPreset, translationBaseUrl, translationModel,
+           apiKeyRef, translationApiKeyRef, isActive, createdAt, updatedAt)
+        VALUES (
+          'openai-compatible', 'anthropic', ?, ?, ?,
+          'deepseek', ?, ?, 'summary-secret-ref', 'translation-secret-ref',
+          1, ?, ?
+        )
+      `).run(
+        'https://api.anthropic.com',
+        'legacy-model',
+        'claude-summary',
+        'https://api.deepseek.com',
+        'deepseek-translation',
+        'created',
+        'updated',
+      );
+
+      db.transaction(() => db.exec(MIGRATION_022))();
+
+      expect(db.prepare(`
+        SELECT chatProviderPreset, chatBaseUrl, chatModel, chatApiKeyRef,
+               chatSupportsImages
+        FROM ai_provider_profile
+      `).get()).toEqual({
+        chatProviderPreset: 'anthropic',
+        chatBaseUrl: 'https://api.anthropic.com',
+        chatModel: 'claude-summary',
+        chatApiKeyRef: 'summary-secret-ref',
+        chatSupportsImages: 0,
+      });
+      expect(db.pragma('foreign_key_check')).toEqual([]);
     } finally {
       db.close();
     }

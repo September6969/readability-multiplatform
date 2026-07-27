@@ -5,6 +5,8 @@ import {
   PROVIDER_PRESETS,
   type ProviderKind,
   type ProviderProfile,
+  type ProviderTask,
+  type ProviderTestCapability,
 } from '../../../shared/contracts/provider.types';
 
 interface ProviderSettingsProps {
@@ -38,6 +40,8 @@ export const ProviderSettings = ({
   const initialSummaryPreset = getProviderPreset(initialSummaryKind);
   const initialTranslationKind = profile?.translationProviderKind ?? initialSummaryKind;
   const initialTranslationPreset = getProviderPreset(initialTranslationKind);
+  const initialChatKind = profile?.chatProviderKind ?? initialSummaryKind;
+  const initialChatPreset = getProviderPreset(initialChatKind);
   const [summaryProviderKind, setSummaryProviderKind] =
     useState<ProviderKind>(initialSummaryKind);
   const [summaryBaseUrl, setSummaryBaseUrl] = useState(
@@ -54,17 +58,31 @@ export const ProviderSettings = ({
   const [translationModel, setTranslationModel] = useState(
     profile?.translationModel ?? initialTranslationPreset.defaultModel,
   );
+  const [chatProviderKind, setChatProviderKind] =
+    useState<ProviderKind>(initialChatKind);
+  const [chatBaseUrl, setChatBaseUrl] = useState(
+    profile?.chatBaseUrl ?? initialChatPreset.defaultBaseUrl,
+  );
+  const [chatModel, setChatModel] = useState(
+    profile?.chatModel ?? initialChatPreset.defaultModel,
+  );
+  const [chatSupportsImages, setChatSupportsImages] = useState(
+    profile?.chatSupportsImages ?? false,
+  );
   const [status, setStatus] = useState('');
   const [statusTone, setStatusTone] = useState<'neutral' | 'success' | 'error'>('neutral');
   const [saving, setSaving] = useState(false);
   const summaryApiKeyInputRef = useRef<HTMLInputElement>(null);
   const translationApiKeyInputRef = useRef<HTMLInputElement>(null);
+  const chatApiKeyInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const nextSummaryKind = profile?.providerKind ?? DEFAULT_PROVIDER_KIND;
     const nextSummaryPreset = getProviderPreset(nextSummaryKind);
     const nextTranslationKind = profile?.translationProviderKind ?? nextSummaryKind;
     const nextTranslationPreset = getProviderPreset(nextTranslationKind);
+    const nextChatKind = profile?.chatProviderKind ?? nextSummaryKind;
+    const nextChatPreset = getProviderPreset(nextChatKind);
     setSummaryProviderKind(nextSummaryKind);
     setSummaryBaseUrl(profile?.baseUrl ?? nextSummaryPreset.defaultBaseUrl);
     setSummaryModel(profile?.summaryModel ?? nextSummaryPreset.defaultModel);
@@ -73,6 +91,10 @@ export const ProviderSettings = ({
       profile?.translationBaseUrl ?? nextTranslationPreset.defaultBaseUrl,
     );
     setTranslationModel(profile?.translationModel ?? nextTranslationPreset.defaultModel);
+    setChatProviderKind(nextChatKind);
+    setChatBaseUrl(profile?.chatBaseUrl ?? nextChatPreset.defaultBaseUrl);
+    setChatModel(profile?.chatModel ?? nextChatPreset.defaultModel);
+    setChatSupportsImages(profile?.chatSupportsImages ?? false);
   }, [profile]);
 
   const save = async (): Promise<ProviderProfile | null> => {
@@ -81,6 +103,7 @@ export const ProviderSettings = ({
     setStatusTone('neutral');
     const summaryApiKey = summaryApiKeyInputRef.current?.value.trim();
     const translationApiKey = translationApiKeyInputRef.current?.value.trim();
+    const chatApiKey = chatApiKeyInputRef.current?.value.trim();
     try {
       const result = await window.shaleAPI.provider.save({
         summary: {
@@ -95,6 +118,13 @@ export const ProviderSettings = ({
           model: translationModel,
           ...(translationApiKey ? { apiKey: translationApiKey } : {}),
         },
+        chat: {
+          providerKind: chatProviderKind,
+          baseUrl: chatBaseUrl,
+          model: chatModel,
+          supportsImages: chatSupportsImages,
+          ...(chatApiKey ? { apiKey: chatApiKey } : {}),
+        },
       });
       if (!result.ok) {
         setStatus(result.error.message);
@@ -103,6 +133,7 @@ export const ProviderSettings = ({
       }
       if (summaryApiKeyInputRef.current) summaryApiKeyInputRef.current.value = '';
       if (translationApiKeyInputRef.current) translationApiKeyInputRef.current.value = '';
+      if (chatApiKeyInputRef.current) chatApiKeyInputRef.current.value = '';
       onSaved(result.data);
       setStatus(
         result.data.keyStorageMode === 'insecure'
@@ -119,12 +150,15 @@ export const ProviderSettings = ({
     }
   };
 
-  const testConnection = async (): Promise<void> => {
+  const testConnection = async (
+    task: ProviderTask,
+    capability: ProviderTestCapability = 'text',
+  ): Promise<void> => {
     setSaving(true);
     setStatus('');
     setStatusTone('neutral');
     try {
-      const result = await window.shaleAPI.provider.test();
+      const result = await window.shaleAPI.provider.test({ task, capability });
       setStatus(result.ok ? result.data.message : result.error.message);
       setStatusTone(result.ok ? 'success' : 'error');
     } catch {
@@ -143,6 +177,7 @@ export const ProviderSettings = ({
   const hasSummaryApiKey = profile?.hasSummaryApiKey ?? profile?.hasApiKey ?? false;
   const hasTranslationApiKey =
     profile?.hasTranslationApiKey ?? profile?.hasApiKey ?? false;
+  const hasChatApiKey = profile?.hasChatApiKey ?? profile?.hasApiKey ?? false;
   const summaryProviderChanged = Boolean(
     profile && profile.providerKind !== summaryProviderKind,
   );
@@ -156,6 +191,12 @@ export const ProviderSettings = ({
     profile
     && safeUrlOrigin(profile.translationBaseUrl) !== safeUrlOrigin(translationBaseUrl),
   );
+  const chatProviderChanged = Boolean(
+    profile && profile.chatProviderKind !== chatProviderKind,
+  );
+  const chatEndpointChanged = Boolean(
+    profile && safeUrlOrigin(profile.chatBaseUrl) !== safeUrlOrigin(chatBaseUrl),
+  );
   const hasUnsavedProfileChanges = Boolean(
     !profile
     || summaryProviderChanged
@@ -163,21 +204,52 @@ export const ProviderSettings = ({
     || profile.summaryModel !== summaryModel
     || translationProviderChanged
     || profile.translationBaseUrl !== translationBaseUrl
-    || profile.translationModel !== translationModel,
+    || profile.translationModel !== translationModel
+    || chatProviderChanged
+    || profile.chatBaseUrl !== chatBaseUrl
+    || profile.chatModel !== chatModel
+    || profile.chatSupportsImages !== chatSupportsImages
   );
-  const routesShareCredentialScope = summaryProviderKind === translationProviderKind
-    && safeUrlOrigin(summaryBaseUrl) === safeUrlOrigin(translationBaseUrl);
+  const summaryCredentialScope = routeCredentialScope(
+    summaryProviderKind,
+    summaryBaseUrl,
+  );
+  const translationCredentialScope = routeCredentialScope(
+    translationProviderKind,
+    translationBaseUrl,
+  );
+  const chatCredentialScope = routeCredentialScope(chatProviderKind, chatBaseUrl);
   const summaryCredentialAvailable =
     hasSummaryApiKey && !summaryProviderChanged && !summaryEndpointChanged;
   const translationCredentialAvailable =
     hasTranslationApiKey && !translationProviderChanged && !translationEndpointChanged;
+  const chatCredentialAvailable =
+    hasChatApiKey && !chatProviderChanged && !chatEndpointChanged;
   const summaryNeedsApiKey = !summaryCredentialAvailable;
   const translationNeedsApiKey = !translationCredentialAvailable;
+  const chatNeedsApiKey = !chatCredentialAvailable;
   const requiresSummaryApiKey =
-    summaryNeedsApiKey && !(routesShareCredentialScope && translationCredentialAvailable);
+    summaryNeedsApiKey
+    && !(
+      (summaryCredentialScope === translationCredentialScope
+        && translationCredentialAvailable)
+      || (summaryCredentialScope === chatCredentialScope && chatCredentialAvailable)
+    );
   const requiresTranslationApiKey =
     translationNeedsApiKey
-    && !(routesShareCredentialScope && (summaryCredentialAvailable || requiresSummaryApiKey));
+    && !(
+      (translationCredentialScope === summaryCredentialScope
+        && (summaryCredentialAvailable || requiresSummaryApiKey))
+      || (translationCredentialScope === chatCredentialScope && chatCredentialAvailable)
+    );
+  const requiresChatApiKey =
+    chatNeedsApiKey
+    && !(
+      (chatCredentialScope === summaryCredentialScope
+        && (summaryCredentialAvailable || requiresSummaryApiKey))
+      || (chatCredentialScope === translationCredentialScope
+        && (translationCredentialAvailable || requiresTranslationApiKey))
+    );
   const usesInsecureStorage = profile?.keyStorageMode === 'insecure';
 
   const handleApiKeyPaste = (event: React.ClipboardEvent<HTMLInputElement>): void => {
@@ -191,15 +263,17 @@ export const ProviderSettings = ({
   const titleId = `provider-settings-title-${mode}`;
   const summaryModelSuggestionsId = `provider-summary-model-suggestions-${mode}`;
   const translationModelSuggestionsId = `provider-translation-model-suggestions-${mode}`;
+  const chatModelSuggestionsId = `provider-chat-model-suggestions-${mode}`;
   const selectedSummaryPreset = getProviderPreset(summaryProviderKind);
   const selectedTranslationPreset = getProviderPreset(translationProviderKind);
+  const selectedChatPreset = getProviderPreset(chatProviderKind);
   const providerHeader = (
     <header className="provider-settings-header">
       <div>
         <h2 id={titleId}>模型服务</h2>
         {mode === 'embedded' && (
           <p className="provider-settings-description">
-            为总结和翻译分别配置 Provider、模型与 API Key。
+            为总结、翻译和 AI 问答分别配置 Provider、模型与 API Key。
           </p>
         )}
       </div>
@@ -347,6 +421,79 @@ export const ProviderSettings = ({
           />
         </label>
       </fieldset>
+      <fieldset className="provider-route-settings">
+        <legend>AI 问答</legend>
+        <label>
+          Provider 类型
+          <select
+            value={chatProviderKind}
+            onChange={(event) => {
+              const kind = event.target.value as ProviderKind;
+              const preset = getProviderPreset(kind);
+              setChatProviderKind(kind);
+              setChatBaseUrl(preset.defaultBaseUrl);
+              setChatModel(preset.defaultModel);
+              setStatus('');
+              setStatusTone('neutral');
+            }}
+            required
+          >
+            {PROVIDER_PRESETS.map((preset) => (
+              <option key={preset.kind} value={preset.kind}>{preset.label}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Provider 基础 URL
+          <input
+            value={chatBaseUrl}
+            onChange={(event) => setChatBaseUrl(event.target.value)}
+            placeholder={selectedChatPreset.defaultBaseUrl}
+            inputMode="url"
+            required
+          />
+        </label>
+        <label>
+          AI 问答模型
+          <input
+            value={chatModel}
+            onChange={(event) => setChatModel(event.target.value)}
+            list={chatModelSuggestionsId}
+            placeholder={selectedChatPreset.defaultModel}
+            spellCheck={false}
+            required
+          />
+          <datalist id={chatModelSuggestionsId}>
+            {selectedChatPreset.suggestedModels.map((suggestedModel) => (
+              <option key={suggestedModel} value={suggestedModel} />
+            ))}
+          </datalist>
+        </label>
+        <label>
+          API Key
+          <input
+            ref={chatApiKeyInputRef}
+            type="password"
+            name="chat-provider-api-key"
+            placeholder={requiresChatApiKey ? '输入 AI 问答 Provider API Key' : SAVED_API_KEY_MASK}
+            autoComplete="new-password"
+            spellCheck={false}
+            data-1p-ignore="true"
+            data-lpignore="true"
+            onPaste={handleApiKeyPaste}
+            required={requiresChatApiKey}
+          />
+        </label>
+        <label className="provider-capability-toggle">
+          <input
+            type="checkbox"
+            checked={chatSupportsImages}
+            onChange={(event) => setChatSupportsImages(event.target.checked)}
+          />
+          该模型支持图片输入
+          <span>此开关由用户确认；保存后可使用内置测试图验证。</span>
+        </label>
+      </fieldset>
         {usesInsecureStorage && (
           <p className="provider-settings-note">
             操作系统安全密钥存储不可用，API Key 将以未加密方式保存在本地文件中。
@@ -363,15 +510,48 @@ export const ProviderSettings = ({
         <footer className="provider-settings-actions">
           <button
             type="button"
-            onClick={() => void testConnection()}
+            onClick={() => void testConnection('summary')}
             disabled={
               saving
               || !hasSummaryApiKey
+              || hasUnsavedProfileChanges
+            }
+          >
+            测试总结连接
+          </button>
+          <button
+            type="button"
+            onClick={() => void testConnection('translation')}
+            disabled={
+              saving
               || !hasTranslationApiKey
               || hasUnsavedProfileChanges
             }
           >
-            测试连接
+            测试翻译连接
+          </button>
+          <button
+            type="button"
+            onClick={() => void testConnection('chat')}
+            disabled={
+              saving
+              || !hasChatApiKey
+              || hasUnsavedProfileChanges
+            }
+          >
+            测试问答连接
+          </button>
+          <button
+            type="button"
+            onClick={() => void testConnection('chat', 'image')}
+            disabled={
+              saving
+              || !hasChatApiKey
+              || !chatSupportsImages
+              || hasUnsavedProfileChanges
+            }
+          >
+            测试图片能力
           </button>
           <button type="submit" className="provider-settings-save" disabled={saving}>
             {saving ? '正在保存…' : '保存配置'}
@@ -413,4 +593,12 @@ function safeUrlOrigin(value: string): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+function routeCredentialScope(
+  providerKind: ProviderKind,
+  baseUrl: string,
+): string | undefined {
+  const origin = safeUrlOrigin(baseUrl);
+  return origin ? `${providerKind}\u0000${origin}` : undefined;
 }

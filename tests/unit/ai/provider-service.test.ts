@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -41,6 +41,7 @@ function createService(backend: SafeStorageBackend = encryptedBackend): {
       yield '';
     },
     testConnection: vi.fn().mockResolvedValue(undefined),
+    testImageConnection: vi.fn().mockResolvedValue(undefined),
   };
   const service = new ProviderService(
     new ProviderProfileStore(databaseManager.getDb()),
@@ -169,6 +170,129 @@ describe('ProviderService', () => {
     }
   });
 
+  it('persists and tests an independent Article Chat route and image capability', async () => {
+    const { databaseManager, service, requestProvider } = createService();
+
+    try {
+      expect(service.save({
+        summary: {
+          providerKind: 'openai',
+          baseUrl: 'https://api.openai.com/v1',
+          model: 'gpt-summary-model',
+          apiKey: 'sk-summary-key',
+        },
+        translation: {
+          providerKind: 'deepseek',
+          baseUrl: 'https://api.deepseek.com',
+          model: 'deepseek-translation-model',
+          apiKey: 'sk-translation-key',
+        },
+        chat: {
+          providerKind: 'anthropic',
+          baseUrl: 'https://api.anthropic.com',
+          model: 'claude-chat-model',
+          apiKey: 'sk-chat-key',
+          supportsImages: true,
+        },
+      })).toMatchObject({
+        chatProviderKind: 'anthropic',
+        chatBaseUrl: 'https://api.anthropic.com',
+        chatModel: 'claude-chat-model',
+        chatSupportsImages: true,
+        hasChatApiKey: true,
+      });
+
+      await expect(service.testConnection({
+        task: 'chat',
+        capability: 'text',
+      })).resolves.toMatchObject({
+        message: 'Article Chat Provider connection succeeded.',
+      });
+      expect(requestProvider.testConnection).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          providerKind: 'anthropic',
+          model: 'claude-chat-model',
+          apiKey: 'sk-chat-key',
+        }),
+      );
+
+      await expect(service.testConnection({
+        task: 'chat',
+        capability: 'image',
+      })).resolves.toMatchObject({
+        message: 'Article Chat image input test succeeded.',
+      });
+      expect(requestProvider.testImageConnection).toHaveBeenCalledWith(
+        expect.objectContaining({
+          providerKind: 'anthropic',
+          model: 'claude-chat-model',
+          apiKey: 'sk-chat-key',
+          image: expect.objectContaining({
+            mimeType: 'image/png',
+            bytes: expect.any(Uint8Array),
+          }),
+        }),
+      );
+    } finally {
+      databaseManager.close();
+    }
+  });
+
+  it('deletes only secret references no longer used by any of the three routes', () => {
+    const { databaseManager, service, secretFilePath } = createService();
+
+    try {
+      service.save({
+        summary: {
+          providerKind: 'openai',
+          baseUrl: 'https://summary.example/v1',
+          model: 'summary-model',
+          apiKey: 'summary-key',
+        },
+        translation: {
+          providerKind: 'deepseek',
+          baseUrl: 'https://translation.example/v1',
+          model: 'translation-model',
+          apiKey: 'translation-key',
+        },
+        chat: {
+          providerKind: 'anthropic',
+          baseUrl: 'https://chat.example/v1',
+          model: 'chat-model',
+          apiKey: 'chat-key',
+          supportsImages: false,
+        },
+      });
+      expect(Object.keys(readStoredSecrets(secretFilePath))).toHaveLength(3);
+
+      service.save({
+        summary: {
+          providerKind: 'openai',
+          baseUrl: 'https://shared.example/v1',
+          model: 'summary-model-v2',
+          apiKey: 'shared-key',
+        },
+        translation: {
+          providerKind: 'openai',
+          baseUrl: 'https://shared.example/v1',
+          model: 'translation-model-v2',
+          apiKey: 'shared-key',
+        },
+        chat: {
+          providerKind: 'openai',
+          baseUrl: 'https://shared.example/v1',
+          model: 'chat-model-v2',
+          apiKey: 'shared-key',
+          supportsImages: true,
+        },
+      });
+
+      expect(Object.keys(readStoredSecrets(secretFilePath))).toHaveLength(1);
+    } finally {
+      databaseManager.close();
+    }
+  });
+
   it('rejects unsafe model IDs and requires a new key when changing provider type or host', () => {
     const { databaseManager, service } = createService();
 
@@ -255,3 +379,10 @@ describe('ProviderService', () => {
     }
   });
 });
+
+function readStoredSecrets(filePath: string): Record<string, unknown> {
+  const parsed = JSON.parse(readFileSync(filePath, 'utf8')) as {
+    secrets: Record<string, unknown>;
+  };
+  return parsed.secrets;
+}

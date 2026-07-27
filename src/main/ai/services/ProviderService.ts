@@ -3,9 +3,11 @@ import { performance } from 'node:perf_hooks';
 import {
   isProviderKind,
   isValidProviderModel,
+  type ProviderConnectionTestRequest,
   type ProviderConnectionTestResult,
   type ProviderKind,
   type ProviderProfile,
+  type ProviderTask,
   type SaveProviderRequest,
 } from '../../../shared/contracts/provider.types';
 import { SUMMARY_ERROR_CODES, SummaryError } from '../../../shared/errors/summary.errors';
@@ -25,6 +27,11 @@ import {
   type ProviderOperationLogger,
 } from './ProviderLogging';
 
+const BUILT_IN_IMAGE_CAPABILITY_TEST_BYTES = Uint8Array.from(Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+  'base64',
+));
+
 export class ProviderService {
   constructor(
     private readonly profileStore: ProviderProfileStore,
@@ -43,50 +50,44 @@ export class ProviderService {
     let stage: ProviderConfigStage = 'validate';
     const newlyStoredSecretReferences: string[] = [];
     try {
-      const routes = validateProviderRequest(request);
+      const validatedRoutes = validateProviderRequest(request);
       stage = 'profileLookup';
       const existing = this.profileStore.findActiveWithSecret();
+      const routes = resolveChatRoute(validatedRoutes, existing);
       stage = 'key';
-      const sameCredentialScope = hasSameCredentialScope(routes.summary, routes.translation);
-      const summarySuppliedKey = routes.summary.apiKey?.trim();
-      const translationSuppliedKey = routes.translation.apiKey?.trim();
-      let summaryApiKeyRef = reusableKeyReference(
-        existing,
-        'summary',
-        routes.summary,
-      );
-      let translationApiKeyRef = reusableKeyReference(
-        existing,
-        'translation',
-        routes.translation,
-      );
+      const tasks: ProviderTask[] = ['summary', 'translation', 'chat'];
+      const apiKeyReferences: Partial<Record<ProviderTask, string>> = {};
       const secretWrites = new Map<string, string>();
+      const suppliedCredentialReferences = new Map<string, string>();
 
-      if (
-        sameCredentialScope
-        && summarySuppliedKey
-        && summarySuppliedKey === translationSuppliedKey
-      ) {
-        const sharedReference = randomUUID();
-        summaryApiKeyRef = sharedReference;
-        translationApiKeyRef = sharedReference;
-        secretWrites.set(sharedReference, summarySuppliedKey);
-      } else {
-        if (summarySuppliedKey) {
-          summaryApiKeyRef = randomUUID();
-          secretWrites.set(summaryApiKeyRef, summarySuppliedKey);
+      for (const task of tasks) {
+        const route = routes[task];
+        apiKeyReferences[task] = reusableKeyReference(existing, task, route);
+        const suppliedKey = route.apiKey?.trim();
+        if (!suppliedKey) continue;
+        const credentialIdentity = `${credentialScope(route)}\u0000${suppliedKey}`;
+        let reference = suppliedCredentialReferences.get(credentialIdentity);
+        if (!reference) {
+          reference = randomUUID();
+          suppliedCredentialReferences.set(credentialIdentity, reference);
+          secretWrites.set(reference, suppliedKey);
         }
-        if (translationSuppliedKey) {
-          translationApiKeyRef = randomUUID();
-          secretWrites.set(translationApiKeyRef, translationSuppliedKey);
-        }
+        apiKeyReferences[task] = reference;
       }
 
-      if (sameCredentialScope) {
-        summaryApiKeyRef ??= translationApiKeyRef;
-        translationApiKeyRef ??= summaryApiKeyRef;
+      for (const task of tasks) {
+        if (apiKeyReferences[task]) continue;
+        const route = routes[task];
+        const reusableTask = tasks.find((candidate) =>
+          apiKeyReferences[candidate]
+          && hasSameCredentialScope(route, routes[candidate]));
+        if (reusableTask) apiKeyReferences[task] = apiKeyReferences[reusableTask];
       }
-      if (!summaryApiKeyRef || !translationApiKeyRef) {
+
+      const summaryApiKeyRef = apiKeyReferences.summary;
+      const translationApiKeyRef = apiKeyReferences.translation;
+      const chatApiKeyRef = apiKeyReferences.chat;
+      if (!summaryApiKeyRef || !translationApiKeyRef || !chatApiKeyRef) {
         throw new SummaryError(
           SUMMARY_ERROR_CODES.SUMMARY_KEY_MISSING,
           'A new API key is required for each Provider whose type or host changed.',
@@ -113,10 +114,25 @@ export class ProviderService {
             model: routes.translation.model,
             apiKeyRef: translationApiKeyRef,
           },
+          chat: {
+            providerKind: routes.chat.providerKind,
+            baseUrl: routes.chat.baseUrl,
+            model: routes.chat.model,
+            apiKeyRef: chatApiKeyRef,
+            supportsImages: routes.chat.supportsImages,
+          },
         });
-        const retainedReferences = new Set([summaryApiKeyRef, translationApiKeyRef]);
+        const retainedReferences = new Set([
+          summaryApiKeyRef,
+          translationApiKeyRef,
+          chatApiKeyRef,
+        ]);
         const obsoleteReferences = existing
-          ? new Set([existing.apiKeyRef, existing.translationApiKeyRef])
+          ? new Set([
+              existing.apiKeyRef,
+              existing.translationApiKeyRef,
+              existing.chatApiKeyRef,
+            ])
           : new Set<string>();
         for (const reference of obsoleteReferences) {
           if (retainedReferences.has(reference)) continue;
@@ -134,12 +150,14 @@ export class ProviderService {
         stage = 'key';
         const hasSummaryApiKey = this.secretStore.has(summaryApiKeyRef);
         const hasTranslationApiKey = this.secretStore.has(translationApiKeyRef);
+        const hasChatApiKey = this.secretStore.has(chatApiKeyRef);
         const result: ProviderProfile = {
           ...profile,
           keyStorageMode: this.secretStore.getStorageMode(),
           hasApiKey: hasSummaryApiKey,
           hasSummaryApiKey,
           hasTranslationApiKey,
+          hasChatApiKey,
         };
         logProviderConfigCompleted(this.logger, {
           providerId: profile.id,
@@ -169,7 +187,9 @@ export class ProviderService {
     }
   }
 
-  async testConnection(): Promise<ProviderConnectionTestResult> {
+  async testConnection(
+    request?: ProviderConnectionTestRequest,
+  ): Promise<ProviderConnectionTestResult> {
     const startedAt = performance.now();
     let stage: ProviderConnectionStage = 'profile';
     let providerId: number | undefined;
@@ -184,20 +204,17 @@ export class ProviderService {
       }
 
       providerId = profile.id;
-      const routes = [
-        {
-          providerKind: profile.providerKind,
-          baseUrl: profile.baseUrl,
-          model: profile.summaryModel,
-          apiKeyRef: profile.apiKeyRef,
-        },
-        {
-          providerKind: profile.translationProviderKind,
-          baseUrl: profile.translationBaseUrl,
-          model: profile.translationModel,
-          apiKeyRef: profile.translationApiKeyRef,
-        },
-      ];
+      if (request?.capability === 'image' && request.task !== 'chat') {
+        throw new SummaryError(
+          SUMMARY_ERROR_CODES.SUMMARY_INVALID_REQUEST,
+          'Image capability tests are available only for Article Chat.',
+          false,
+        );
+      }
+      const selectedTasks: ProviderTask[] = request
+        ? [request.task]
+        : ['summary', 'translation', 'chat'];
+      const routes = selectedTasks.map((task) => getProfileRoute(profile, task));
       const distinctRoutes = [...new Map(routes.map((route) => [
         [
           route.providerKind,
@@ -211,18 +228,47 @@ export class ProviderService {
         stage = 'key';
         const apiKey = this.secretStore.read(route.apiKeyRef);
         stage = 'request';
-        await this.provider.testConnection({
+        const connectionRequest = {
           providerKind: route.providerKind,
           baseUrl: route.baseUrl,
           model: route.model,
           apiKey,
-        });
+        };
+        if (request?.capability === 'image') {
+          if (!profile.chatSupportsImages) {
+            throw new SummaryError(
+              SUMMARY_ERROR_CODES.SUMMARY_INVALID_REQUEST,
+              'Enable image input for the Article Chat model before testing it.',
+              false,
+            );
+          }
+          if (!this.provider.testImageConnection) {
+            throw new SummaryError(
+              SUMMARY_ERROR_CODES.SUMMARY_PROVIDER_REQUEST_FAILED,
+              'The selected provider adapter cannot test image input.',
+              false,
+            );
+          }
+          await this.provider.testImageConnection({
+            ...connectionRequest,
+            image: {
+              mimeType: 'image/png',
+              bytes: BUILT_IN_IMAGE_CAPABILITY_TEST_BYTES,
+            },
+          });
+        } else {
+          await this.provider.testConnection(connectionRequest);
+        }
       }
       const result: ProviderConnectionTestResult = {
         ok: true,
-        message: distinctRoutes.length === 1
-          ? 'Provider connection succeeded.'
-          : 'Summary and Translation Provider connections succeeded.',
+        message: request?.capability === 'image'
+          ? 'Article Chat image input test succeeded.'
+          : request
+            ? `${providerTaskLabel(request.task)} Provider connection succeeded.`
+            : distinctRoutes.length === 1
+              ? 'Provider connection succeeded.'
+              : 'Summary, Translation, and Article Chat Provider connections succeeded.',
       };
       logProviderConnectionCompleted(this.logger, {
         providerId,
@@ -252,6 +298,10 @@ export class ProviderService {
       translationProviderKind: profile.translationProviderKind,
       translationBaseUrl: profile.translationBaseUrl,
       translationModel: profile.translationModel,
+      chatProviderKind: profile.chatProviderKind,
+      chatBaseUrl: profile.chatBaseUrl,
+      chatModel: profile.chatModel,
+      chatSupportsImages: profile.chatSupportsImages,
       isActive: profile.isActive,
       createdAt: profile.createdAt,
       updatedAt: profile.updatedAt,
@@ -259,6 +309,7 @@ export class ProviderService {
       hasApiKey: this.secretStore.has(profile.apiKeyRef),
       hasSummaryApiKey: this.secretStore.has(profile.apiKeyRef),
       hasTranslationApiKey: this.secretStore.has(profile.translationApiKeyRef),
+      hasChatApiKey: this.secretStore.has(profile.chatApiKeyRef),
     };
   }
 }
@@ -329,37 +380,65 @@ interface ValidatedProviderRoute {
   apiKey?: string;
 }
 
+type ValidatedProviderRoutes = {
+  summary: ValidatedProviderRoute;
+  translation: ValidatedProviderRoute;
+  chat: ValidatedChatProviderRoute;
+};
+
 function validateProviderRequest(request: SaveProviderRequest): {
   summary: ValidatedProviderRoute;
   translation: ValidatedProviderRoute;
+  chat?: ValidatedChatProviderRoute;
 } {
   if ('summary' in request) {
     return {
       summary: validateProviderRoute(request.summary, 'Summary'),
       translation: validateProviderRoute(request.translation, 'Translation'),
+      ...(request.chat
+        ? { chat: validateChatProviderRoute(request.chat) }
+        : {}),
     };
   }
 
   const legacyModel = 'model' in request ? request.model : undefined;
+  const summary = validateProviderRoute({
+    providerKind: request.providerKind,
+    baseUrl: request.baseUrl,
+    model: request.summaryModel ?? legacyModel ?? '',
+    ...(request.apiKey ? { apiKey: request.apiKey } : {}),
+  }, legacyModel === undefined ? 'Summary' : undefined);
   return {
-    summary: validateProviderRoute({
-      providerKind: request.providerKind,
-      baseUrl: request.baseUrl,
-      model: request.summaryModel ?? legacyModel ?? '',
-      ...(request.apiKey ? { apiKey: request.apiKey } : {}),
-    }, legacyModel === undefined ? 'Summary' : undefined),
+    summary,
     translation: validateProviderRoute({
       providerKind: request.providerKind,
       baseUrl: request.baseUrl,
       model: request.translationModel ?? legacyModel ?? '',
       ...(request.apiKey ? { apiKey: request.apiKey } : {}),
     }, legacyModel === undefined ? 'Translation' : undefined),
+    chat: {
+      ...summary,
+      supportsImages: false,
+    },
+  };
+}
+
+interface ValidatedChatProviderRoute extends ValidatedProviderRoute {
+  supportsImages: boolean;
+}
+
+function validateChatProviderRoute(
+  route: ValidatedChatProviderRoute,
+): ValidatedChatProviderRoute {
+  return {
+    ...validateProviderRoute(route, 'Article Chat'),
+    supportsImages: route.supportsImages,
   };
 }
 
 function validateProviderRoute(
   route: ValidatedProviderRoute,
-  taskLabel: 'Summary' | 'Translation' | undefined,
+  taskLabel: 'Summary' | 'Translation' | 'Article Chat' | undefined,
 ): ValidatedProviderRoute {
   if (!isProviderKind(route.providerKind)) {
     throw new SummaryError(
@@ -412,7 +491,7 @@ function validateProviderRoute(
 
 function validateTaskModel(
   value: string,
-  taskLabel: 'Summary' | 'Translation' | undefined,
+  taskLabel: 'Summary' | 'Translation' | 'Article Chat' | undefined,
   providerKind: ProviderKind,
 ): string {
   const model = value.trim();
@@ -448,23 +527,77 @@ function hasSameCredentialScope(
     && new URL(first.baseUrl).origin === new URL(second.baseUrl).origin;
 }
 
+function credentialScope(route: ValidatedProviderRoute): string {
+  return `${route.providerKind}\u0000${new URL(route.baseUrl).origin}`;
+}
+
+function resolveChatRoute(
+  routes: ReturnType<typeof validateProviderRequest>,
+  existing: ReturnType<ProviderProfileStore['findActiveWithSecret']>,
+): ValidatedProviderRoutes {
+  if (routes.chat) return { ...routes, chat: routes.chat };
+  return {
+    ...routes,
+    chat: existing
+      ? {
+          providerKind: existing.chatProviderKind,
+          baseUrl: existing.chatBaseUrl,
+          model: existing.chatModel,
+          supportsImages: existing.chatSupportsImages,
+        }
+      : {
+          ...routes.summary,
+          supportsImages: false,
+        },
+  };
+}
+
+function getProfileRoute(
+  profile: NonNullable<ReturnType<ProviderProfileStore['findActiveWithSecret']>>,
+  task: ProviderTask,
+): ValidatedProviderRoute & { apiKeyRef: string } {
+  if (task === 'summary') {
+    return {
+      providerKind: profile.providerKind,
+      baseUrl: profile.baseUrl,
+      model: profile.summaryModel,
+      apiKeyRef: profile.apiKeyRef,
+    };
+  }
+  if (task === 'translation') {
+    return {
+      providerKind: profile.translationProviderKind,
+      baseUrl: profile.translationBaseUrl,
+      model: profile.translationModel,
+      apiKeyRef: profile.translationApiKeyRef,
+    };
+  }
+  return {
+    providerKind: profile.chatProviderKind,
+    baseUrl: profile.chatBaseUrl,
+    model: profile.chatModel,
+    apiKeyRef: profile.chatApiKeyRef,
+  };
+}
+
+function providerTaskLabel(task: ProviderTask): string {
+  if (task === 'summary') return 'Summary';
+  if (task === 'translation') return 'Translation';
+  return 'Article Chat';
+}
+
 function reusableKeyReference(
   existing: ReturnType<ProviderProfileStore['findActiveWithSecret']>,
-  task: 'summary' | 'translation',
+  task: ProviderTask,
   route: ValidatedProviderRoute,
 ): string | undefined {
   if (!existing) return undefined;
-  const existingKind = task === 'summary'
-    ? existing.providerKind
-    : existing.translationProviderKind;
-  const existingBaseUrl = task === 'summary'
-    ? existing.baseUrl
-    : existing.translationBaseUrl;
+  const existingRoute = getProfileRoute(existing, task);
   if (
-    existingKind !== route.providerKind
-    || new URL(existingBaseUrl).origin !== new URL(route.baseUrl).origin
+    existingRoute.providerKind !== route.providerKind
+    || new URL(existingRoute.baseUrl).origin !== new URL(route.baseUrl).origin
   ) {
     return undefined;
   }
-  return task === 'summary' ? existing.apiKeyRef : existing.translationApiKeyRef;
+  return existingRoute.apiKeyRef;
 }

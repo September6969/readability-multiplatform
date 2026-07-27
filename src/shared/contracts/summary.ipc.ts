@@ -1,6 +1,7 @@
 import type { IPCResult } from './feed.ipc';
 import type {
   ProviderConnectionTestResult,
+  ProviderConnectionTestRequest,
   ProviderProfile,
   SaveProviderRequest,
 } from './provider.types';
@@ -24,7 +25,9 @@ export const SUMMARY_IPC_CHANNELS = {
 export interface ProviderAPI {
   get: () => Promise<IPCResult<ProviderProfile | null>>;
   save: (request: SaveProviderRequest) => Promise<IPCResult<ProviderProfile>>;
-  test: () => Promise<IPCResult<ProviderConnectionTestResult>>;
+  test: (
+    request?: ProviderConnectionTestRequest,
+  ) => Promise<IPCResult<ProviderConnectionTestResult>>;
 }
 
 export interface SummaryAPI {

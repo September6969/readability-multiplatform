@@ -58,6 +58,33 @@ describe('ProviderRegistry', () => {
 
     expect(testConnection).toHaveBeenCalledOnce();
   });
+
+  it('routes image capability tests to the selected adapter', async () => {
+    const gemini = createAdapter('gemini', []);
+    const testImageConnection = vi.spyOn(gemini, 'testImageConnection');
+    const fallback = createAdapter('openai', []);
+    const registry = new ProviderRegistry({
+      openai: fallback,
+      anthropic: fallback,
+      deepseek: fallback,
+      gemini,
+      openrouter: fallback,
+      'custom-openai-compatible': fallback,
+    });
+
+    await registry.testImageConnection({
+      providerKind: 'gemini',
+      baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+      model: 'gemini-2.5-flash',
+      apiKey: 'test-key',
+      image: {
+        mimeType: 'image/png',
+        bytes: Uint8Array.from([1]),
+      },
+    });
+
+    expect(testImageConnection).toHaveBeenCalledOnce();
+  });
 });
 
 function createAdapter(
@@ -70,6 +97,9 @@ function createAdapter(
       yield kind;
     },
     async testConnection() {
+      return undefined;
+    },
+    async testImageConnection() {
       return undefined;
     },
   };

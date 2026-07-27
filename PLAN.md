@@ -1,6 +1,6 @@
 # PLAN.md
 
-> 状态：Baseline v1 + Advanced Translation 专项（Issue #60）
+> 状态：Baseline v1 + Advanced Translation 专项（Issue #60）+ Article Chat 专项（Tracking Issue 待补）
 > 计划周期：3～4 周；以下以 4 周为基线，并使用相对周次  
 > 维护方式：滚动规划——当前里程碑细化为 Issues，后续里程碑保留工作包级，上一里程碑验收后再拆细
 
@@ -351,3 +351,27 @@ flowchart TD
 AT-M0 仅冻结设计和资源输入，不修改功能代码或 Schema。AT-M1 开始前，
 必须完成 AT-M0 的人工 Review；后续每个实现 Issue 继续保持 0.5～2 个理想
 开发日，并在上一 Milestone 验收后滚动拆细。
+
+## 13. Article Chat 专项（Tracking Issue 待补）
+
+负责人：cyj / AI 与 Article Chat。公共 IPC、SQLite、Preload、Reader、附件文件
+处理和安全边界由对应负责人 Review。详细契约与实施门见
+`docs/ai/article-chat.md` 和 `docs/adr/002-article-chat-boundaries.md`。
+
+该专项是 Article Reader 的增量能力，不改变现有 P0、Advanced Translation 或
+发布验收基线。CHAT-00 已完成并接受 ADR-002；CHAT-01 当前处于 Review，
+汇报确认前不得开始 CHAT-02。
+
+| Milestone | 状态 | 交付结果 | 验收门 |
+|---|---|---|---|
+| CHAT-00 范围、契约与 ADR | Done | 正式范围、当前基线、布局/Provider/上下文/Schema/IPC/附件/隐私边界、限制和滚动实施计划 | Product 已确认继续；ADR-002 已接受 |
+| CHAT-01 问答 Provider 独立路由 | Review | Migration 022、三路 Profile/Secret、Settings 与逐路文本/图片能力测试 | 125 个测试文件、959 项测试及 typecheck 通过；待真实 Provider 与人工 Settings 检查 |
+| CHAT-02 Provider 多轮与多模态契约 | Pending | 中性 messages/content parts，三类协议映射与 Mock | 旧 prompt 回归、图片错误、流式/用量/取消通过 |
+| CHAT-03 Chat Schema 与 Store | Pending | Migration 023、Thread/Message/Run/Attachment、事务与重启恢复 | 内容 hash 身份、外键、CRUD 和 interrupted 恢复通过 |
+| CHAT-04 上下文缓存与压缩 | Pending | Migration 024、全文、历史压缩、文章地图、预算和缓存 | 模式可观察、缓存失效、无静默截断 |
+| CHAT-05 ChatService、IPC 与 Usage | Pending | Chat runtime、Migration 025、typed Preload、usage 和隐私日志 | 成功/失败/停止/重试/串线/退出/发送者校验通过 |
+| CHAT-06 聊天布局与基础 UI | Pending | 入口、布局快照/恢复、ChatPanel、消息流和 Composer | 四种栏位组合、文章保持挂载、滚动位置和 IME 通过 |
+| CHAT-07 文件附件 | Pending | 文本/HTML/PDF 提取、文件选择、Chip、限制与清理 | 伪装/超限/加密或扫描 PDF/安全路径失败明确 |
+| CHAT-08 图片上传与剪贴板粘贴 | Pending | Main 图片规范化、存储、缩略图、粘贴和多模态发送 | 混合粘贴、部分失败、能力错误不丢图 |
+| CHAT-09 划词问答 | Pending | Reader/双语 Reader 选区菜单、预填与生命周期清理 | 与划词翻译共存，不进入 Web/Settings/对话框 |
+| CHAT-10 集成、双平台与发布加固 | Pending | 组合回归、敏感哨兵、001→025、Windows/Wayland、真实 Provider 和验证文档 | 自动化、人工平台/GUI、公共边界 Review 全部记录 |

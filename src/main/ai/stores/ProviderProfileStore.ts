@@ -12,6 +12,11 @@ interface ProviderProfileRow {
   translationModel: string;
   apiKeyRef: string;
   translationApiKeyRef: string;
+  chatProviderPreset: ProviderKind;
+  chatBaseUrl: string;
+  chatModel: string;
+  chatApiKeyRef: string;
+  chatSupportsImages: number;
   isActive: number;
   createdAt: string;
   updatedAt: string;
@@ -20,6 +25,7 @@ interface ProviderProfileRow {
 export interface ActiveProviderProfile extends ProviderProfile {
   apiKeyRef: string;
   translationApiKeyRef: string;
+  chatApiKeyRef: string;
 }
 
 interface SaveProviderTaskProfileParams {
@@ -29,9 +35,14 @@ interface SaveProviderTaskProfileParams {
   apiKeyRef: string;
 }
 
+interface SaveChatProviderTaskProfileParams extends SaveProviderTaskProfileParams {
+  supportsImages: boolean;
+}
+
 export interface SaveProviderProfileParams {
   summary?: SaveProviderTaskProfileParams;
   translation?: SaveProviderTaskProfileParams;
+  chat?: SaveChatProviderTaskProfileParams;
   providerKind?: ProviderKind;
   baseUrl?: string;
   summaryModel?: string;
@@ -59,7 +70,7 @@ export class ProviderProfileStore {
   saveActive(params: SaveProviderProfileParams): ProviderProfile {
     const now = new Date().toISOString();
     const existing = this.findActiveWithSecret();
-    const { summary, translation } = resolveTaskProfiles(params);
+    const { summary, translation, chat } = resolveTaskProfiles(params, existing);
 
     if (existing) {
       this.db
@@ -68,7 +79,9 @@ export class ProviderProfileStore {
           SET providerPreset = ?, baseUrl = ?, model = ?,
               summaryModel = ?, translationProviderPreset = ?,
               translationBaseUrl = ?, translationModel = ?,
-              apiKeyRef = ?, translationApiKeyRef = ?, updatedAt = ?
+              chatProviderPreset = ?, chatBaseUrl = ?, chatModel = ?,
+              chatSupportsImages = ?, apiKeyRef = ?, translationApiKeyRef = ?,
+              chatApiKeyRef = ?, updatedAt = ?
           WHERE id = ?
         `)
         .run(
@@ -79,8 +92,13 @@ export class ProviderProfileStore {
           translation.providerKind,
           translation.baseUrl,
           translation.model,
+          chat.providerKind,
+          chat.baseUrl,
+          chat.model,
+          chat.supportsImages ? 1 : 0,
           summary.apiKeyRef,
           translation.apiKeyRef,
+          chat.apiKeyRef,
           now,
           existing.id,
         );
@@ -93,8 +111,13 @@ export class ProviderProfileStore {
         translationProviderKind: translation.providerKind,
         translationBaseUrl: translation.baseUrl,
         translationModel: translation.model,
+        chatProviderKind: chat.providerKind,
+        chatBaseUrl: chat.baseUrl,
+        chatModel: chat.model,
+        chatSupportsImages: chat.supportsImages,
         apiKeyRef: summary.apiKeyRef,
         translationApiKeyRef: translation.apiKeyRef,
+        chatApiKeyRef: chat.apiKeyRef,
         updatedAt: now,
       });
     }
@@ -104,9 +127,10 @@ export class ProviderProfileStore {
         INSERT INTO ai_provider_profile
           (providerKind, providerPreset, baseUrl, model, summaryModel,
            translationProviderPreset, translationBaseUrl, translationModel,
-           apiKeyRef, translationApiKeyRef,
+           chatProviderPreset, chatBaseUrl, chatModel, chatSupportsImages,
+           apiKeyRef, translationApiKeyRef, chatApiKeyRef,
            isActive, createdAt, updatedAt)
-        VALUES ('openai-compatible', ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+        VALUES ('openai-compatible', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
       `)
       .run(
         summary.providerKind,
@@ -116,8 +140,13 @@ export class ProviderProfileStore {
         translation.providerKind,
         translation.baseUrl,
         translation.model,
+        chat.providerKind,
+        chat.baseUrl,
+        chat.model,
+        chat.supportsImages ? 1 : 0,
         summary.apiKeyRef,
         translation.apiKeyRef,
+        chat.apiKeyRef,
         now,
         now,
       );
@@ -131,6 +160,10 @@ export class ProviderProfileStore {
       translationProviderKind: translation.providerKind,
       translationBaseUrl: translation.baseUrl,
       translationModel: translation.model,
+      chatProviderKind: chat.providerKind,
+      chatBaseUrl: chat.baseUrl,
+      chatModel: chat.model,
+      chatSupportsImages: chat.supportsImages,
       isActive: true,
       createdAt: now,
       updatedAt: now,
@@ -148,8 +181,13 @@ function toActiveProviderProfile(row: ProviderProfileRow): ActiveProviderProfile
     translationProviderKind: row.translationProviderPreset,
     translationBaseUrl: row.translationBaseUrl,
     translationModel: row.translationModel,
+    chatProviderKind: row.chatProviderPreset,
+    chatBaseUrl: row.chatBaseUrl,
+    chatModel: row.chatModel,
+    chatSupportsImages: row.chatSupportsImages === 1,
     apiKeyRef: row.apiKeyRef,
     translationApiKeyRef: row.translationApiKeyRef,
+    chatApiKeyRef: row.chatApiKeyRef,
     isActive: row.isActive === 1,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -166,18 +204,41 @@ function omitSecretReference(profile: ActiveProviderProfile): ProviderProfile {
     translationProviderKind: profile.translationProviderKind,
     translationBaseUrl: profile.translationBaseUrl,
     translationModel: profile.translationModel,
+    chatProviderKind: profile.chatProviderKind,
+    chatBaseUrl: profile.chatBaseUrl,
+    chatModel: profile.chatModel,
+    chatSupportsImages: profile.chatSupportsImages,
     isActive: profile.isActive,
     createdAt: profile.createdAt,
     updatedAt: profile.updatedAt,
   };
 }
 
-function resolveTaskProfiles(params: SaveProviderProfileParams): {
+function resolveTaskProfiles(
+  params: SaveProviderProfileParams,
+  existing: ActiveProviderProfile | undefined,
+): {
   summary: SaveProviderTaskProfileParams;
   translation: SaveProviderTaskProfileParams;
+  chat: SaveChatProviderTaskProfileParams;
 } {
   if (params.summary && params.translation) {
-    return { summary: params.summary, translation: params.translation };
+    return {
+      summary: params.summary,
+      translation: params.translation,
+      chat: params.chat ?? (existing
+        ? {
+            providerKind: existing.chatProviderKind,
+            baseUrl: existing.chatBaseUrl,
+            model: existing.chatModel,
+            apiKeyRef: existing.chatApiKeyRef,
+            supportsImages: existing.chatSupportsImages,
+          }
+        : {
+            ...params.summary,
+            supportsImages: false,
+          }),
+    };
   }
   const summaryModel = params.summaryModel ?? params.model;
   const translationModel = params.translationModel ?? params.model;
@@ -188,7 +249,7 @@ function resolveTaskProfiles(params: SaveProviderProfileParams): {
     || !translationModel
     || !params.apiKeyRef
   ) {
-    throw new Error('Summary and Translation Provider routes are required.');
+    throw new Error('Summary, Translation, and Article Chat Provider routes are required.');
   }
   return {
     summary: {
@@ -202,6 +263,13 @@ function resolveTaskProfiles(params: SaveProviderProfileParams): {
       baseUrl: params.baseUrl,
       model: translationModel,
       apiKeyRef: params.apiKeyRef,
+    },
+    chat: {
+      providerKind: params.providerKind,
+      baseUrl: params.baseUrl,
+      model: summaryModel,
+      apiKeyRef: params.apiKeyRef,
+      supportsImages: false,
     },
   };
 }
