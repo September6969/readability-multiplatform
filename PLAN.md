@@ -77,7 +77,7 @@ P2 不得挤占 P0 测试、跨平台验证和发布时间。
 - Provider、模型配置和 API Key 安全存储；
 - AI 共享流式任务运行时；
 - Summary、Translation 和基础用量记录；
-- AI Run、Summary、Translation、Usage 的表、迁移、Store、IPC、错误处理和相关页面。
+- AI Run、Summary、Translation、Usage 、aichat的表、迁移、Store、IPC、错误处理和相关页面。
 
 ### 公共模块协作规则
 
